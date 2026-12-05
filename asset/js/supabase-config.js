@@ -166,8 +166,59 @@ function saveLocalMessage(messageData) {
 }
 
 // ========================================================
-// 3. DATABASE HELPER: PELACAKAN KLIK & ANALITIK
+// 3. DATABASE HELPER: PELACAKAN KLIK & ANALITIK (UTM & GTM)
 // ========================================================
+
+/**
+ * Menangkap parameter UTM dari URL (Google Campaign / Medsos)
+ * dan menyimpannya ke session, dataLayer (Google Tag Manager), dan analitik toko
+ */
+function captureUtmParameters() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const utmSource = params.get('utm_source');
+    const utmMedium = params.get('utm_medium');
+    const utmCampaign = params.get('utm_campaign');
+    const utmContent = params.get('utm_content');
+    const utmTerm = params.get('utm_term');
+
+    if (utmSource || utmMedium || utmCampaign) {
+      const utmData = {
+        source: utmSource || '',
+        medium: utmMedium || '',
+        campaign: utmCampaign || '',
+        content: utmContent || '',
+        term: utmTerm || '',
+        captured_at: new Date().toISOString()
+      };
+
+      sessionStorage.setItem('gemas_utm_data', JSON.stringify(utmData));
+      localStorage.setItem('gemas_last_utm', JSON.stringify(utmData));
+
+      // 1. Push event resmi ke Google Tag Manager / GA4
+      if (typeof window.dataLayer !== 'undefined' && Array.isArray(window.dataLayer)) {
+        window.dataLayer.push({
+          event: 'utm_campaign_entry',
+          utm_source: utmData.source,
+          utm_medium: utmData.medium,
+          utm_campaign: utmData.campaign,
+          utm_content: utmData.content,
+          utm_term: utmData.term
+        });
+      }
+
+      // 2. Catat ke sistem internal Gemas Galore (hanya 1x per sesi kunjungan)
+      const sessionCampaignKey = `gg_camp_${encodeURIComponent(utmSource + '_' + (utmCampaign || 'default'))}`;
+      if (!sessionStorage.getItem(sessionCampaignKey)) {
+        sessionStorage.setItem(sessionCampaignKey, 'true');
+        const targetLabel = `${utmData.source} / ${utmData.campaign || utmData.medium || 'direct'}`;
+        trackClick('campaign_visit', targetLabel, 'utm_tracking');
+      }
+    }
+  } catch (e) {
+    console.warn('Gagal menangkap parameter UTM:', e);
+  }
+}
 
 /**
  * Mencatat kunjungan halaman (Page View)
@@ -186,10 +237,11 @@ async function trackPageView(pageName = "Halaman Utama") {
 }
 
 /**
- * Mencatat event klik (produk, marketplace, whatsapp, page view)
- * @param {string} eventType - 'product_click', 'product_whatsapp', 'marketplace_click', 'page_view'
- * @param {string} targetName - contoh: 'Kerudung Paris Eksklusif', 'Shopee', 'Tokopedia', 'Halaman Utama'
- * @param {string} category - contoh: 'hijab', 'store_popup', 'lead_form', 'pageview'
+ * Mencatat event klik (produk, marketplace, whatsapp, page view, utm)
+ * Terhubung ke Supabase, LocalStorage, dan Google Tag Manager (dataLayer)
+ * @param {string} eventType - 'product_click', 'product_whatsapp', 'marketplace_click', 'page_view', 'campaign_visit'
+ * @param {string} targetName - contoh: 'Kerudung Paris Eksklusif', 'Shopee', 'Tokopedia', 'Halaman Utama', 'instagram / promo_hijab'
+ * @param {string} category - contoh: 'hijab', 'store_popup', 'lead_form', 'pageview', 'utm_tracking'
  */
 async function trackClick(eventType, targetName, category = "general") {
   if (!targetName) return;
@@ -201,17 +253,27 @@ async function trackClick(eventType, targetName, category = "general") {
     created_at: new Date().toISOString()
   };
 
-  // Simpan ke localStorage selalu agar instan dan offline-ready
+  // 1. Simpan ke localStorage selalu agar instan dan offline-ready
   try {
     const rawEvents = JSON.parse(localStorage.getItem("gemas_analytics_events") || "[]");
     rawEvents.push(clickData);
-    if (rawEvents.length > 2000) rawEvents.shift();
+    if (rawEvents.length > 2500) rawEvents.shift();
     localStorage.setItem("gemas_analytics_events", JSON.stringify(rawEvents));
   } catch (err) {
     console.warn("Failed caching click event locally:", err);
   }
 
-  // Kirim ke Supabase secara realtime
+  // 2. Teruskan event ke Google Tag Manager / Google Analytics (dataLayer)
+  if (typeof window.dataLayer !== "undefined" && Array.isArray(window.dataLayer)) {
+    window.dataLayer.push({
+      event: eventType,
+      event_category: category,
+      event_label: targetName,
+      target_name: targetName
+    });
+  }
+
+  // 3. Kirim ke database Supabase secara realtime
   if (supabaseClient) {
     try {
       await supabaseClient.from("analytics_clicks").insert([{
@@ -226,7 +288,7 @@ async function trackClick(eventType, targetName, category = "general") {
 }
 
 /**
- * Mengambil data analitik real dari database Supabase
+ * Mengambil data analitik real dari database Supabase / LocalStorage
  */
 async function getAnalyticsSummary() {
   let events = [];
@@ -258,9 +320,11 @@ async function getAnalyticsSummary() {
   const productClicks = {};
   const marketplaceClicks = {};
   const pageViews = {};
+  const campaignVisits = {};
   let totalProductClicks = 0;
   let totalMarketplaceClicks = 0;
   let totalPageViews = 0;
+  let totalCampaignVisits = 0;
 
   events.forEach(ev => {
     const target = ev.target_name || "Unknown";
@@ -273,6 +337,9 @@ async function getAnalyticsSummary() {
     } else if (ev.event_type === "marketplace_click") {
       marketplaceClicks[target] = (marketplaceClicks[target] || 0) + 1;
       totalMarketplaceClicks++;
+    } else if (ev.event_type === "campaign_visit" || ev.category === "utm_tracking") {
+      campaignVisits[target] = (campaignVisits[target] || 0) + 1;
+      totalCampaignVisits++;
     }
   });
 
@@ -282,8 +349,10 @@ async function getAnalyticsSummary() {
     pageViews,
     productClicks,
     marketplaceClicks,
+    campaignVisits,
     totalProductClicks,
     totalMarketplaceClicks,
+    totalCampaignVisits,
     totalClicks: totalProductClicks + totalMarketplaceClicks
   };
 }

@@ -54,6 +54,11 @@ document.addEventListener('DOMContentLoaded', async function () {
     }
   }
 
+  // ===== Tangkap Parameter UTM dari Google / Medsos =====
+  if (typeof captureUtmParameters === 'function') {
+    captureUtmParameters();
+  }
+
   // ===== Track Real Page View =====
   if (typeof trackPageView === 'function') {
     trackPageView('Halaman Utama');
