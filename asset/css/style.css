@@ -1283,7 +1283,8 @@ h6 {
 }
 
 .quickview-icon-btn i,
-.quickview-icon-btn .bi {
+.quickview-icon-btn .bi,
+.quickview-icon-btn .market-svg-icon {
   color: #ffffff !important;
   transition: color 0.25s ease;
 }
@@ -1297,7 +1298,8 @@ h6 {
 }
 
 .quickview-icon-btn:hover i,
-.quickview-icon-btn:hover .bi {
+.quickview-icon-btn:hover .bi,
+.quickview-icon-btn:hover .market-svg-icon {
   color: #491937 !important;
 }
 

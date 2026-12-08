@@ -65,11 +65,13 @@
 }
 
 .store-btn i,
-.store-btn .bi {
+.store-btn .bi,
+.store-btn .market-svg-icon {
     margin-right: 8px;
     font-size: 1.15rem;
     color: #ffffff !important;
     transition: color 0.25s ease;
+    flex-shrink: 0;
 }
 
 .store-btn:hover {
@@ -81,7 +83,8 @@
 }
 
 .store-btn:hover i,
-.store-btn:hover .bi {
+.store-btn:hover .bi,
+.store-btn:hover .market-svg-icon {
     color: #491937 !important;
 }
 
